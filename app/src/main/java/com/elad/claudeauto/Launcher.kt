@@ -1,0 +1,100 @@
+package com.elad.claudeauto
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+
+/** פותח את Claude (או Claude Duet) בטלפון. */
+object Launcher {
+    private const val TAG = "ClaudeAuto"
+    private const val CHANNEL_ID = "open_claude"
+    private const val NOTIFICATION_ID = 42
+
+    enum class Result {
+        /** נשלחה פקודת פתיחה והרשאת הפתיחה ברקע קיימת. */
+        OPENED,
+        /** אין הרשאה לפתוח ברקע, נשלחה התראה בטלפון. */
+        NOTIFIED,
+        /** האפליקציה לא מותקנת או שהקישור לא תקין. */
+        NOT_FOUND,
+    }
+
+    fun buildIntent(context: Context, target: Target): Intent? {
+        val intent: Intent? = if (target.intentUri.isNotBlank()) {
+            try {
+                Intent.parseUri(target.intentUri, Intent.URI_INTENT_SCHEME).also {
+                    if (it.`package` == null && it.component == null && target.packageName.isNotBlank()) {
+                        it.setPackage(target.packageName)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Bad intent URI: ${target.intentUri}", e)
+                null
+            }
+        } else if (target.packageName.isNotBlank()) {
+            context.packageManager.getLaunchIntentForPackage(target.packageName)
+        } else {
+            null
+        }
+        return intent?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+    }
+
+    fun launch(context: Context, target: Target): Result {
+        val app = context.applicationContext
+        val intent = buildIntent(app, target) ?: return Result.NOT_FOUND
+
+        // בלי ההרשאה, אנדרואיד חוסם בשקט פתיחת מסך מהרקע. לכן שולחים גם התראה.
+        val canStartFromBackground = Settings.canDrawOverlays(app)
+        try {
+            app.startActivity(intent)
+        } catch (e: ActivityNotFoundException) {
+            Log.w(TAG, "No app handles this intent", e)
+            return Result.NOT_FOUND
+        } catch (e: Exception) {
+            Log.w(TAG, "startActivity failed", e)
+            notify(app, target, intent)
+            return Result.NOTIFIED
+        }
+        if (!canStartFromBackground) {
+            notify(app, target, intent)
+            return Result.NOTIFIED
+        }
+        return Result.OPENED
+    }
+
+    private fun notify(context: Context, target: Target, intent: Intent) {
+        val nm = NotificationManagerCompat.from(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_ID, "פתיחת Claude", NotificationManager.IMPORTANCE_HIGH
+            )
+            context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+        val pending = PendingIntent.getActivity(
+            context, 0, intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_mic)
+            .setContentTitle(target.title)
+            .setContentText("לחצו כאן כדי לפתוח")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setAutoCancel(true)
+            .setContentIntent(pending)
+            .build()
+        try {
+            nm.notify(NOTIFICATION_ID, notification)
+        } catch (e: SecurityException) {
+            Log.w(TAG, "No notification permission", e)
+        }
+    }
+}

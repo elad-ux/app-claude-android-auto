@@ -1,0 +1,166 @@
+package com.elad.claudeauto
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.text.InputType
+import android.view.View
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+
+/** מסך הגדרות בטלפון: הרשאות, איזו אפליקציה לפתוח, וכפתורי בדיקה. */
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var prefs: Prefs
+    private lateinit var status: TextView
+    private lateinit var claudePkg: EditText
+    private lateinit var claudeIntent: EditText
+    private lateinit var duetPkg: EditText
+    private lateinit var duetIntent: EditText
+    private lateinit var found: LinearLayout
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        prefs = Prefs(this)
+
+        val pad = (16 * resources.displayMetrics.density).toInt()
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(pad, pad, pad, pad)
+        }
+
+        root.addView(text("Claude ברכב", 22f))
+        root.addView(text(
+            "באנדרואיד אוטו תופיע אפליקציה בשם \"Claude ברכב\". לחיצה על \"דבר עם Claude\" " +
+                "פותחת את Claude בטלפון. את המצב הקולי מפעילים בלחיצה על כפתור הקול באפליקציה של Claude."
+        ))
+
+        status = text("")
+        root.addView(status)
+        root.addView(button("אישור \"הצגה מעל אפליקציות אחרות\" (נדרש לפתיחה מהרכב)") {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        })
+
+        root.addView(text("Claude", 18f))
+        claudePkg = field("שם חבילה", prefs.claudePackage)
+        claudeIntent = field("קישור/Intent אופציונלי (ריק = פתיחה רגילה)", prefs.claudeIntent)
+        root.addView(claudePkg)
+        root.addView(claudeIntent)
+
+        root.addView(text("Claude Duet (אופציונלי)", 18f))
+        duetPkg = field("שם חבילה", prefs.duetPackage)
+        duetIntent = field("קישור/Intent אופציונלי", prefs.duetIntent)
+        root.addView(duetPkg)
+        root.addView(duetIntent)
+
+        root.addView(button("שמירה") { save(); Toast.makeText(this, "נשמר", Toast.LENGTH_SHORT).show() })
+        root.addView(button("חיפוש אפליקציות Claude בטלפון") { findClaudeApps() })
+        found = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(found)
+
+        root.addView(text("בדיקה", 18f))
+        root.addView(button("בדיקה: פתח את Claude") { save(); report(Launcher.launch(this, prefs.target(Prefs.ID_CLAUDE))) })
+        root.addView(button("בדיקה: פתח את Claude Duet") { save(); report(Launcher.launch(this, prefs.target(Prefs.ID_DUET))) })
+
+        setContentView(ScrollView(this).apply { addView(root) })
+
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshStatus()
+    }
+
+    private fun refreshStatus() {
+        val overlay = Settings.canDrawOverlays(this)
+        val claudeInstalled = packageManager.getLaunchIntentForPackage(prefs.claudePackage) != null
+        status.text = buildString {
+            append(if (overlay) "✓ מותר לפתוח מהרכב" else "✗ חסר אישור \"הצגה מעל אפליקציות אחרות\". בלעדיו תקבלו התראה בטלפון במקום פתיחה ישירה")
+            append('\n')
+            append(if (claudeInstalled) "✓ Claude מותקן" else "✗ Claude לא נמצא בשם החבילה שהוגדר")
+        }
+    }
+
+    private fun save() {
+        prefs.claudePackage = claudePkg.text.toString()
+        prefs.claudeIntent = claudeIntent.text.toString()
+        prefs.duetPackage = duetPkg.text.toString()
+        prefs.duetIntent = duetIntent.text.toString()
+        refreshStatus()
+    }
+
+    private fun findClaudeApps() {
+        found.removeAllViews()
+        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val apps = packageManager.queryIntentActivities(launcherIntent, 0)
+            .map { it.activityInfo.packageName to it.loadLabel(packageManager).toString() }
+            .distinctBy { it.first }
+            .filter { (pkg, label) ->
+                listOf("claude", "anthropic", "duet").any { k ->
+                    pkg.contains(k, ignoreCase = true) || label.contains(k, ignoreCase = true)
+                }
+            }
+        if (apps.isEmpty()) {
+            found.addView(text("לא נמצאו אפליקציות של Claude"))
+            return
+        }
+        apps.forEach { (pkg, label) ->
+            found.addView(button("$label\n$pkg") {
+                AlertDialog.Builder(this)
+                    .setTitle(label)
+                    .setItems(arrayOf("להגדיר כ-Claude", "להגדיר כ-Claude Duet")) { _, which ->
+                        if (which == 0) claudePkg.setText(pkg) else duetPkg.setText(pkg)
+                        save()
+                    }
+                    .show()
+            })
+        }
+    }
+
+    private fun report(result: Launcher.Result) {
+        val msg = when (result) {
+            Launcher.Result.OPENED -> "נפתח"
+            Launcher.Result.NOTIFIED -> "נשלחה התראה (חסר אישור פתיחה מהרקע)"
+            Launcher.Result.NOT_FOUND -> "האפליקציה או הקישור לא נמצאו"
+        }
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+    }
+
+    private fun text(s: String, size: Float = 15f) = TextView(this).apply {
+        text = s
+        textSize = size
+        textDirection = View.TEXT_DIRECTION_RTL
+        setPadding(0, 12, 0, 12)
+    }
+
+    private fun field(hint: String, value: String) = EditText(this).apply {
+        this.hint = hint
+        setText(value)
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        textDirection = View.TEXT_DIRECTION_LTR
+    }
+
+    private fun button(label: String, onClick: () -> Unit) = Button(this).apply {
+        text = label
+        isAllCaps = false
+        setOnClickListener { onClick() }
+    }
+}

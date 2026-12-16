@@ -1,0 +1,38 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build media debug APK
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon assembleMediaDebug
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/media/debug/app-media-debug.apk ClaudeAuto.apk
+          TAG="build-${{ github.run_number }}"
+          gh release create "$TAG" ClaudeAuto.apk \
+            --title "Claude ברכב ${TAG}" \
+            --notes "APK לבנייה ${{ github.sha }}" \
+            --latest
