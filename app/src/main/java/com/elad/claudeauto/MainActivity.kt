@@ -47,7 +47,8 @@ class MainActivity : AppCompatActivity() {
         root.addView(text("Claude ברכב · גרסה $version", 22f))
         root.addView(text(
             "באנדרואיד אוטו תופיע אפליקציה בשם \"Claude ברכב\". לחיצה על \"דבר עם Claude\" " +
-                "פותחת את Claude בטלפון. \"שיחה קולית עם Claude\" מנסה לפתוח ישר את השיחה הקולית דרך העוזר הדיגיטלי."
+                "פותחת את Claude בטלפון. \"שיחה קולית עם Claude\" עושה בשבילך לחיצה ארוכה על האייקון של Claude במסך הבית ובוחרת Start voice. " +
+                "השאירו את האייקון של Claude בעמוד הראשון של מסך הבית או בשורה התחתונה."
         ))
 
         status = text("")
@@ -55,6 +56,14 @@ class MainActivity : AppCompatActivity() {
         root.addView(button("אישור \"הצגה מעל אפליקציות אחרות\" (נדרש לפתיחה מהרכב)") {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
         })
+
+        root.addView(button("הפעלת שירות הנגישות (פעם אחת)") {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        })
+        root.addView(button("אם הנגישות חסומה: פרטי אפליקציה > ⋮ > אפשר הגדרות מוגבלות") {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        })
+        root.addView(button("רענון מצב") { refreshStatus() })
 
         root.addView(text("Claude", 18f))
         claudePkg = field("שם חבילה", prefs.claudePackage)
@@ -74,7 +83,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(found)
 
         root.addView(text("בדיקה", 18f))
-        root.addView(button("בדיקה: שיחה קולית עם Claude (פותח אחרי 3 שניות, אפשר לנעול מסך)") {
+        root.addView(button("בדיקה: שיחה קולית עם Claude (מתחיל אחרי 3 שניות)") {
             save()
             Toast.makeText(this, "מחכה 3 שניות. עברו למסך הבית", Toast.LENGTH_SHORT).show()
             status.postDelayed({ report(Launcher.launch(this, prefs.target(Prefs.ID_VOICE))) }, 3000)
@@ -103,8 +112,14 @@ class MainActivity : AppCompatActivity() {
             append(if (overlay) "✓ מותר לפתוח מהרכב" else "✗ חסר אישור \"הצגה מעל אפליקציות אחרות\". בלעדיו תקבלו התראה בטלפון במקום פתיחה ישירה")
             append('\n')
             append(if (claudeInstalled) "✓ Claude מותקן" else "✗ Claude לא נמצא בשם החבילה שהוגדר")
-            append("\n\nדרכים לפתוח ישר שיחה קולית:\n")
-            append(Launcher.voiceDiagnostics(this@MainActivity, prefs))
+            append('\n')
+            append(
+                if (VoiceTapService.instance != null) "✓ שירות הנגישות פעיל: \"שיחה קולית\" ילחץ בשבילך על Start voice"
+                else "✗ שירות הנגישות כבוי: \"שיחה קולית\" רק יפתח את Claude"
+            )
+            if (VoiceTapService.lastResult.isNotBlank()) {
+                append("\nתוצאה אחרונה: ").append(VoiceTapService.lastResult)
+            }
         }
     }
 

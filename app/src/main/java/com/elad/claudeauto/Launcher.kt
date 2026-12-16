@@ -4,7 +4,6 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.ActivityNotFoundException
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -48,58 +47,17 @@ object Launcher {
         return intent?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
     }
 
-    /** חבילת העוזר הדיגיטלי שנבחר בטלפון, אם אנדרואיד מאפשר לקרוא אותה. */
-    fun defaultAssistantPackage(context: Context): String? = try {
-        Settings.Secure.getString(context.contentResolver, "assistant")
-            ?.takeIf { it.isNotBlank() }
-            ?.let { ComponentName.unflattenFromString(it)?.packageName }
-    } catch (e: Exception) {
-        null
-    }
-
-    /**
-     * ניסיונות לפתוח ישר מצב קולי, לפי הסדר:
-     * 1. ASSIST של אפליקציית Claude (כמו לחיצה ארוכה כשהיא העוזר הדיגיטלי)
-     * 2. VOICE_COMMAND של אפליקציית Claude
-     * 3. ASSIST / VOICE_COMMAND של העוזר הדיגיטלי שנבחר בטלפון, אם הוא Claude או Duet
-     * לא שולחים ASSIST כללי, כי הוא עלול לפתוח את Google Assistant במקום Claude.
-     */
-    fun voiceIntents(context: Context, prefs: Prefs): List<Intent> {
-        val allowed = listOf(prefs.claudePackage, prefs.duetPackage).filter { it.isNotBlank() }
-        val packages = buildList {
-            addAll(allowed)
-            defaultAssistantPackage(context)?.let { if (it in allowed && it !in this) add(it) }
-        }.distinct()
-        return packages.flatMap { pkg ->
-            listOf(
-                Intent(Intent.ACTION_ASSIST).setPackage(pkg),
-                Intent(Intent.ACTION_VOICE_COMMAND).setPackage(pkg),
-            )
-        }.map { it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-    }
-
-    /** מה מהניסיונות למעלה קיים בטלפון הזה (למסך הבדיקה). */
-    fun voiceDiagnostics(context: Context, prefs: Prefs): String = buildString {
-        val pm = context.packageManager
-        append("עוזר דיגיטלי בטלפון: ").append(defaultAssistantPackage(context) ?: "לא ידוע").append('\n')
-        voiceIntents(context, prefs).forEach { i ->
-            val action = i.action?.substringAfterLast('.')
-            val ok = i.resolveActivity(pm) != null
-            append(if (ok) "✓ " else "✗ ").append(i.`package`).append(" ").append(action).append('\n')
-        }
-    }
-
     fun launch(context: Context, target: Target): Result {
         val app = context.applicationContext
         if (target.id == Prefs.ID_VOICE) {
             val prefs = Prefs(app)
-            val voice = voiceIntents(app, prefs).firstOrNull { it.resolveActivity(app.packageManager) != null }
-            if (voice != null) {
-                Log.i(TAG, "Voice launch via ${voice.`package`} ${voice.action}")
-                val r = start(app, target, voice)
-                if (r != Result.NOT_FOUND) return r
+            val service = VoiceTapService.instance
+            if (service != null) {
+                // שירות הנגישות לוחץ בשבילך: לחיצה ארוכה על Claude > "Start voice"
+                service.startVoice(prefs.claudePackage)
+                return Result.OPENED
             }
-            // אין דרך קולית: פותחים את Claude כרגיל
+            // השירות כבוי: פותחים את Claude כרגיל
             return launch(app, prefs.target(Prefs.ID_CLAUDE))
         }
         val intent = buildIntent(app, target) ?: return Result.NOT_FOUND
