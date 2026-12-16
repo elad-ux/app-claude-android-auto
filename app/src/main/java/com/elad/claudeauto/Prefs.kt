@@ -32,7 +32,8 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString(KEY_DUET_INTENT, v.trim()).apply()
 
     fun targets(): List<Target> = buildList {
-        add(Target(ID_CLAUDE, "דבר עם Claude", claudePackage, claudeIntent))
+        add(Target(ID_VOICE, "שיחה קולית עם Claude", claudePackage, ""))
+        add(Target(ID_CLAUDE, "פתח את Claude", claudePackage, claudeIntent))
         if (duetPackage.isNotBlank() || duetIntent.isNotBlank()) {
             add(Target(ID_DUET, "דבר עם Claude Duet", duetPackage, duetIntent))
         }
@@ -43,6 +44,7 @@ class Prefs(context: Context) {
     companion object {
         /** שם החבילה של אפליקציית Claude בגוגל פליי. */
         const val DEFAULT_CLAUDE_PACKAGE = "com.anthropic.claude"
+        const val ID_VOICE = "voice"
         const val ID_CLAUDE = "claude"
         const val ID_DUET = "duet"
         private const val KEY_CLAUDE_PKG = "claude_pkg"

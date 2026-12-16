@@ -23,11 +23,11 @@ class ClaudeMediaService : MediaBrowserServiceCompat() {
 
     private val callback = object : MediaSessionCompat.Callback() {
         override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) = open(mediaId)
-        override fun onPlay() = open(Prefs.ID_CLAUDE)
+        override fun onPlay() = open(Prefs.ID_VOICE)
         override fun onPlayFromSearch(query: String?, extras: Bundle?) {
             val wantsDuet = query?.contains("duet", ignoreCase = true) == true ||
                 query?.contains("דואט") == true
-            open(if (wantsDuet) Prefs.ID_DUET else Prefs.ID_CLAUDE)
+            open(if (wantsDuet) Prefs.ID_DUET else Prefs.ID_VOICE)
         }
         override fun onStop() = setState(PlaybackStateCompat.STATE_STOPPED, null)
         override fun onPause() = setState(PlaybackStateCompat.STATE_PAUSED, null)

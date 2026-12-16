@@ -45,7 +45,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(text("Claude ברכב", 22f))
         root.addView(text(
             "באנדרואיד אוטו תופיע אפליקציה בשם \"Claude ברכב\". לחיצה על \"דבר עם Claude\" " +
-                "פותחת את Claude בטלפון. את המצב הקולי מפעילים בלחיצה על כפתור הקול באפליקציה של Claude."
+                "פותחת את Claude בטלפון. \"שיחה קולית עם Claude\" מנסה לפתוח ישר את השיחה הקולית דרך העוזר הדיגיטלי."
         ))
 
         status = text("")
@@ -72,6 +72,11 @@ class MainActivity : AppCompatActivity() {
         root.addView(found)
 
         root.addView(text("בדיקה", 18f))
+        root.addView(button("בדיקה: שיחה קולית עם Claude (פותח אחרי 3 שניות, אפשר לנעול מסך)") {
+            save()
+            Toast.makeText(this, "מחכה 3 שניות. עברו למסך הבית", Toast.LENGTH_SHORT).show()
+            status.postDelayed({ report(Launcher.launch(this, prefs.target(Prefs.ID_VOICE))) }, 3000)
+        })
         root.addView(button("בדיקה: פתח את Claude") { save(); report(Launcher.launch(this, prefs.target(Prefs.ID_CLAUDE))) })
         root.addView(button("בדיקה: פתח את Claude Duet") { save(); report(Launcher.launch(this, prefs.target(Prefs.ID_DUET))) })
 
@@ -96,6 +101,8 @@ class MainActivity : AppCompatActivity() {
             append(if (overlay) "✓ מותר לפתוח מהרכב" else "✗ חסר אישור \"הצגה מעל אפליקציות אחרות\". בלעדיו תקבלו התראה בטלפון במקום פתיחה ישירה")
             append('\n')
             append(if (claudeInstalled) "✓ Claude מותקן" else "✗ Claude לא נמצא בשם החבילה שהוגדר")
+            append("\n\nדרכים לפתוח ישר שיחה קולית:\n")
+            append(Launcher.voiceDiagnostics(this@MainActivity, prefs))
         }
     }
 
