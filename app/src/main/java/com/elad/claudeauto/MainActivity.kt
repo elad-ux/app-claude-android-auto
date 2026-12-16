@@ -42,7 +42,9 @@ class MainActivity : AppCompatActivity() {
             setPadding(pad, pad, pad, pad)
         }
 
-        root.addView(text("Claude ברכב", 22f))
+        val version = appVersion(this)
+        title = "Claude ברכב · גרסה $version"
+        root.addView(text("Claude ברכב · גרסה $version", 22f))
         root.addView(text(
             "באנדרואיד אוטו תופיע אפליקציה בשם \"Claude ברכב\". לחיצה על \"דבר עם Claude\" " +
                 "פותחת את Claude בטלפון. \"שיחה קולית עם Claude\" מנסה לפתוח ישר את השיחה הקולית דרך העוזר הדיגיטלי."

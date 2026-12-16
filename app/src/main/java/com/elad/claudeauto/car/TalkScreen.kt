@@ -7,6 +7,7 @@ import androidx.car.app.model.MessageTemplate
 import androidx.car.app.model.Template
 import com.elad.claudeauto.Launcher
 import com.elad.claudeauto.Prefs
+import com.elad.claudeauto.appVersion
 
 class TalkScreen(carContext: CarContext) : Screen(carContext) {
 
@@ -15,7 +16,7 @@ class TalkScreen(carContext: CarContext) : Screen(carContext) {
     override fun onGetTemplate(): Template {
         val prefs = Prefs(carContext)
         val builder = MessageTemplate.Builder(message)
-            .setTitle("Claude")
+            .setTitle("Claude · גרסה ${appVersion(carContext)}")
             .setHeaderAction(Action.APP_ICON)
 
         // MessageTemplate מקבל עד 2 כפתורים

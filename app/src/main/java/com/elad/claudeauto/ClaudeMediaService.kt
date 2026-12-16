@@ -71,7 +71,7 @@ class ClaudeMediaService : MediaBrowserServiceCompat() {
                     MediaDescriptionCompat.Builder()
                         .setMediaId(t.id)
                         .setTitle(t.title)
-                        .setSubtitle("פותח את השיחה בטלפון")
+                        .setSubtitle("פותח בטלפון · גרסה ${appVersion(this)}")
                         .setIconBitmap(icon())
                         .build(),
                     MediaBrowserCompat.MediaItem.FLAG_PLAYABLE,

@@ -53,3 +53,10 @@ class Prefs(context: Context) {
         private const val KEY_DUET_INTENT = "duet_intent"
     }
 }
+
+/** מספר הגרסה של האפליקציה, למשל "1.4". */
+fun appVersion(context: android.content.Context): String = try {
+    context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "?"
+} catch (e: Exception) {
+    "?"
+}
