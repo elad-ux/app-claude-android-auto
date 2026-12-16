@@ -11,8 +11,10 @@ android {
         applicationId = "com.elad.claudeauto"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        // כל בנייה ב-GitHub מקבלת מספר גרסה גבוה יותר, כדי שתותקן כעדכון מעל הקודמת
+        val runNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        versionCode = runNumber
+        versionName = "1.$runNumber"
     }
 
     // שתי גרסאות:
