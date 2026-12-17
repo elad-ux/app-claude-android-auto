@@ -114,11 +114,16 @@ class MainActivity : AppCompatActivity() {
             append(if (claudeInstalled) "✓ Claude מותקן" else "✗ Claude לא נמצא בשם החבילה שהוגדר")
             append('\n')
             append(
-                if (VoiceTapService.instance != null) "✓ שירות הנגישות פעיל: \"שיחה קולית\" ילחץ בשבילך על Start voice"
-                else "✗ שירות הנגישות כבוי: \"שיחה קולית\" רק יפתח את Claude"
+                when {
+                    VoiceTapService.instance != null -> "✓ שירות הנגישות פעיל: \"שיחה קולית\" ילחץ בשבילך על Start voice"
+                    voiceServiceEnabledInSettings(this@MainActivity) -> "✗ שירות הנגישות מסומן כפעיל, אבל המערכת עצרה אותו. כבו והדליקו אותו שוב"
+                    else -> "✗ שירות הנגישות כבוי: \"שיחה קולית\" רק יפתח את Claude"
+                }
             )
-            if (VoiceTapService.lastResult.isNotBlank()) {
-                append("\nתוצאה אחרונה: ").append(VoiceTapService.lastResult)
+            val log = VoiceLog.lines(this@MainActivity)
+            if (log.isNotEmpty()) {
+                append("\n\nיומן \"שיחה קולית\" (החדש למעלה):\n")
+                append(log.joinToString("\n"))
             }
         }
     }
@@ -164,6 +169,8 @@ class MainActivity : AppCompatActivity() {
             Launcher.Result.OPENED -> "נפתח"
             Launcher.Result.NOTIFIED -> "נשלחה התראה (חסר אישור פתיחה מהרקע)"
             Launcher.Result.NOT_FOUND -> "האפליקציה או הקישור לא נמצאו"
+            Launcher.Result.SERVICE_OFF -> "שירות הנגישות כבוי, נפתח רק Claude"
+            Launcher.Result.SERVICE_STOPPED -> "המערכת עצרה את שירות הנגישות, נפתח רק Claude"
         }
         Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
     }

@@ -25,6 +25,10 @@ object Launcher {
         NOTIFIED,
         /** האפליקציה לא מותקנת או שהקישור לא תקין. */
         NOT_FOUND,
+        /** שירות הנגישות כבוי בהגדרות, לכן נפתח רק Claude. */
+        SERVICE_OFF,
+        /** השירות מסומן כפעיל אבל המערכת עצרה אותו, לכן נפתח רק Claude. */
+        SERVICE_STOPPED,
     }
 
     fun buildIntent(context: Context, target: Target): Intent? {
@@ -57,8 +61,16 @@ object Launcher {
                 service.startVoice(prefs.claudePackage)
                 return Result.OPENED
             }
-            // השירות כבוי: פותחים את Claude כרגיל
-            return launch(app, prefs.target(Prefs.ID_CLAUDE))
+            // השירות לא רץ: פותחים את Claude כרגיל ומסבירים למה
+            val enabled = voiceServiceEnabledInSettings(app)
+            VoiceLog.add(
+                app,
+                if (enabled) "נלחץ \"שיחה קולית\", אבל המערכת עצרה את שירות הנגישות. נפתח רק Claude"
+                else "נלחץ \"שיחה קולית\", אבל שירות הנגישות כבוי בהגדרות. נפתח רק Claude"
+            )
+            val opened = launch(app, prefs.target(Prefs.ID_CLAUDE))
+            if (opened != Result.OPENED) return opened
+            return if (enabled) Result.SERVICE_STOPPED else Result.SERVICE_OFF
         }
         val intent = buildIntent(app, target) ?: return Result.NOT_FOUND
         return start(app, target, intent)

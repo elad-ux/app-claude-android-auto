@@ -60,3 +60,37 @@ fun appVersion(context: android.content.Context): String = try {
 } catch (e: Exception) {
     "?"
 }
+
+
+/** יומן קצר של מה שקרה כשנלחץ "שיחה קולית", נשמר גם אחרי שהאפליקציה נסגרת. */
+object VoiceLog {
+    private const val FILE = "voice_log"
+    private const val KEY = "lines"
+    private const val MAX = 12
+
+    fun add(context: Context, message: String) {
+        val sp = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        val time = java.text.SimpleDateFormat("dd/MM HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+        val lines = (listOf("$time  $message") + lines(context)).take(MAX)
+        sp.edit().putString(KEY, lines.joinToString("\n")).apply()
+    }
+
+    fun lines(context: Context): List<String> {
+        val sp = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        return sp.getString(KEY, "")!!.split("\n").filter { it.isNotBlank() }
+    }
+
+    fun clear(context: Context) {
+        context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().clear().apply()
+    }
+}
+
+/** האם שירות הנגישות מסומן כפעיל בהגדרות (גם אם המערכת עצרה אותו). */
+fun voiceServiceEnabledInSettings(context: Context): Boolean {
+    val list = android.provider.Settings.Secure.getString(
+        context.contentResolver, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+    ) ?: return false
+    return list.split(':').any {
+        it.startsWith(context.packageName + "/") && it.contains("VoiceTapService")
+    }
+}

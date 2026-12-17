@@ -41,9 +41,18 @@ class ClaudeMediaService : MediaBrowserServiceCompat() {
         }
         sessionToken = session.sessionToken
         setState(PlaybackStateCompat.STATE_NONE, null)
+        VoiceTapService.resultListener = { message, success ->
+            handler.post {
+                if (success) setState(PlaybackStateCompat.STATE_PAUSED, null)
+                else setState(PlaybackStateCompat.STATE_ERROR, message)
+            }
+        }
     }
 
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+
     override fun onDestroy() {
+        VoiceTapService.resultListener = null
         session.release()
         super.onDestroy()
     }
@@ -71,7 +80,7 @@ class ClaudeMediaService : MediaBrowserServiceCompat() {
                     MediaDescriptionCompat.Builder()
                         .setMediaId(t.id)
                         .setTitle(t.title)
-                        .setSubtitle("פותח בטלפון · גרסה ${appVersion(this)}")
+                        .setSubtitle(subtitle(t.id))
                         .setIconBitmap(icon())
                         .build(),
                     MediaBrowserCompat.MediaItem.FLAG_PLAYABLE,
@@ -97,7 +106,22 @@ class ClaudeMediaService : MediaBrowserServiceCompat() {
                 setState(PlaybackStateCompat.STATE_ERROR, "לחצו על ההתראה בטלפון כדי לפתוח")
             Launcher.Result.NOT_FOUND ->
                 setState(PlaybackStateCompat.STATE_ERROR, "האפליקציה לא נמצאה בטלפון. בדקו בהגדרות")
+            Launcher.Result.SERVICE_OFF ->
+                setState(PlaybackStateCompat.STATE_ERROR, "שירות הנגישות כבוי בטלפון, לכן נפתח רק Claude")
+            Launcher.Result.SERVICE_STOPPED ->
+                setState(PlaybackStateCompat.STATE_ERROR, "המערכת עצרה את שירות הנגישות, לכן נפתח רק Claude")
         }
+    }
+
+    private fun subtitle(id: String): String {
+        val v = "גרסה ${appVersion(this)}"
+        if (id != Prefs.ID_VOICE) return "פותח בטלפון · $v"
+        val state = when {
+            VoiceTapService.instance != null -> "שירות קול: פעיל"
+            voiceServiceEnabledInSettings(this) -> "שירות קול: נעצר"
+            else -> "שירות קול: כבוי"
+        }
+        return "$state · $v"
     }
 
     private fun setState(state: Int, error: String?) {

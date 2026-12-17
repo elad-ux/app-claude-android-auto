@@ -26,11 +26,12 @@ class VoiceTapService : AccessibilityService() {
 
     override fun onServiceConnected() {
         instance = this
-        log("השירות פעיל")
+        log("שירות הנגישות התחיל לרוץ")
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
         instance = null
+        VoiceLog.add(this, "שירות הנגישות נעצר")
         return super.onUnbind(intent)
     }
 
@@ -48,9 +49,10 @@ class VoiceTapService : AccessibilityService() {
             if (running) return@post
             running = true
             claudePackage = pkg
-            handler.postDelayed({ if (running) done("נעצר אחרי 15 שניות") }, 15_000)
+            handler.postDelayed({ if (running) done("נעצר אחרי 20 שניות בלי להגיע לשיחה") }, 20_000)
             val km = getSystemService(KeyguardManager::class.java)
             val pm = getSystemService(PowerManager::class.java)
+            log("נלחץ \"שיחה קולית\" (מסך ${if (pm.isInteractive) "דולק" else "כבוי"}, ${if (km.isKeyguardLocked) "נעול" else "לא נעול"})")
             if (km.isKeyguardLocked || !pm.isInteractive) {
                 // מדליקים מסך ומבקשים לפתוח נעילה. עובד רק בלי נעילה מאובטחת או עם Smart Lock לרכב.
                 startActivity(
@@ -67,7 +69,12 @@ class VoiceTapService : AccessibilityService() {
     fun onUnlockResult(unlocked: Boolean) {
         handler.post {
             if (!running) return@post
-            if (unlocked) goHome() else done("הטלפון נעול. פתחו אותו או הגדירו Smart Lock לרכב")
+            if (unlocked) {
+                log("הנעילה נפתחה")
+                goHome()
+            } else {
+                done("הטלפון נעול ולא הצלחתי לפתוח אותו. צריך Smart Lock לרכב")
+            }
         }
     }
 
@@ -100,14 +107,14 @@ class VoiceTapService : AccessibilityService() {
             if (attempt < 6) {
                 handler.postDelayed({ findShortcut(attempt + 1) }, 400)
             } else {
-                log("\"Start voice\" לא הופיע בתפריט")
+                log("\"Start voice\" לא הופיע בתפריט. ראיתי: " + visibleLabels().joinToString(" | ").take(300))
                 performGlobalAction(GLOBAL_ACTION_BACK)
                 openClaudeAndTapVoice()
             }
             return
         }
         click(item)
-        done("✓ נלחץ Start voice")
+        done("✓ נלחץ \"${label(item)}\" בתפריט של Claude", success = true)
     }
 
     private fun openClaudeAndTapVoice() {
@@ -130,15 +137,16 @@ class VoiceTapService : AccessibilityService() {
         if (!running) return
         val button = findNode(claudePackage) { label ->
             val l = label.lowercase()
-            "voice" in l && "dictat" !in l
+            ("voice" in l && "dictat" !in l && "record" !in l) ||
+                (("קול" in l) && "הקלט" !in l && "הכתב" !in l)
         }
         if (button == null) {
             if (attempt < 5) handler.postDelayed({ findVoiceButton(attempt + 1) }, 500)
-            else done("Claude נפתח, אבל לא מצאתי בו כפתור קול")
+            else done("Claude נפתח, אבל לא מצאתי בו כפתור קול. ראיתי: " + visibleLabels(claudePackage).joinToString(" | ").take(300))
             return
         }
         click(button)
-        done("✓ נלחץ כפתור הקול בתוך Claude")
+        done("✓ נלחץ \"${label(button)}\" בתוך Claude", success = true)
     }
 
     // ---------- עזרים ----------
@@ -230,15 +238,35 @@ class VoiceTapService : AccessibilityService() {
         dispatchGesture(gesture, null, null)
     }
 
-    private fun done(message: String) {
+    private fun done(message: String, success: Boolean = false) {
         running = false
         handler.removeCallbacksAndMessages(null)
         log(message)
+        resultListener?.invoke(message, success)
     }
 
     private fun log(message: String) {
         Log.i(TAG, message)
         lastResult = message
+        VoiceLog.add(this, message)
+    }
+
+    private fun label(node: AccessibilityNodeInfo): String =
+        (node.text ?: node.contentDescription)?.toString()?.trim()?.take(40) ?: "?"
+
+    /** התוויות שעל המסך, כדי לדעת מה ראיתי כשמשהו לא נמצא. */
+    private fun visibleLabels(pkg: String? = null): List<String> {
+        val out = LinkedHashSet<String>()
+        fun walk(n: AccessibilityNodeInfo, depth: Int) {
+            if (depth > 40 || out.size >= 25) return
+            listOf(n.text, n.contentDescription).forEach { t ->
+                val v = t?.toString()?.trim()
+                if (!v.isNullOrEmpty() && v.length <= 40) out += v
+            }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { walk(it, depth + 1) }
+        }
+        roots().filter { pkg == null || it.packageName?.toString() == pkg }.forEach { walk(it, 0) }
+        return out.toList()
     }
 
     companion object {
@@ -251,5 +279,9 @@ class VoiceTapService : AccessibilityService() {
         @Volatile
         var lastResult: String = ""
             private set
+
+        /** מסך הרכב נרשם כאן כדי להציג את התוצאה הסופית. */
+        @Volatile
+        var resultListener: ((String, Boolean) -> Unit)? = null
     }
 }
