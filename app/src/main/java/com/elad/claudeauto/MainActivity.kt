@@ -33,6 +33,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashLog.install(this)
         prefs = Prefs(this)
 
         val pad = (16 * resources.displayMetrics.density).toInt()
@@ -64,6 +65,7 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
         })
         root.addView(button("רענון מצב") { refreshStatus() })
+        root.addView(button("ניקוי היומן") { VoiceLog.clear(this); refreshStatus() })
 
         root.addView(text("Claude", 18f))
         claudePkg = field("שם חבילה", prefs.claudePackage)
@@ -86,7 +88,13 @@ class MainActivity : AppCompatActivity() {
         root.addView(button("בדיקה: שיחה קולית עם Claude (מתחיל אחרי 3 שניות)") {
             save()
             Toast.makeText(this, "מחכה 3 שניות. עברו למסך הבית", Toast.LENGTH_SHORT).show()
-            status.postDelayed({ report(Launcher.launch(this, prefs.target(Prefs.ID_VOICE))) }, 3000)
+            status.postDelayed({
+                try {
+                    report(Launcher.launch(this, prefs.target(Prefs.ID_VOICE)))
+                } catch (e: Exception) {
+                    VoiceLog.add(this, "שגיאה בבדיקה: ${e.javaClass.simpleName}: ${e.message?.take(120)}")
+                }
+            }, 3000)
         })
         root.addView(button("בדיקה: פתח את Claude") { save(); report(Launcher.launch(this, prefs.target(Prefs.ID_CLAUDE))) })
         root.addView(button("בדיקה: פתח את Claude Duet") { save(); report(Launcher.launch(this, prefs.target(Prefs.ID_DUET))) })

@@ -24,7 +24,23 @@ class VoiceTapService : AccessibilityService() {
     @Volatile private var running = false
     private var claudePackage = Prefs.DEFAULT_CLAUDE_PACKAGE
 
+    /** כל שלב רץ בתוך safe: שגיאה נרשמת ביומן ולא מקריסה את האפליקציה. */
+    private fun safe(step: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (e: Throwable) {
+            Log.e(TAG, "step $step failed", e)
+            val where = e.stackTrace.firstOrNull { it.className.startsWith("com.elad") }
+            done("שגיאה בשלב $step: ${e.javaClass.simpleName}: ${e.message?.take(120)} @ ${where?.lineNumber}")
+        }
+    }
+
+    private fun later(step: String, delayMs: Long, block: () -> Unit) {
+        handler.postDelayed({ safe(step, block) }, delayMs)
+    }
+
     override fun onServiceConnected() {
+        CrashLog.install(this)
         instance = this
         log("שירות הנגישות התחיל לרוץ")
     }
@@ -45,8 +61,8 @@ class VoiceTapService : AccessibilityService() {
 
     /** נקרא מהרכב. רץ על ה-main thread. */
     fun startVoice(pkg: String) {
-        handler.post {
-            if (running) return@post
+        handler.post { safe("התחלה") {
+            if (running) return@safe
             running = true
             claudePackage = pkg
             handler.postDelayed({ if (running) done("נעצר אחרי 20 שניות בלי להגיע לשיחה") }, 20_000)
@@ -62,25 +78,25 @@ class VoiceTapService : AccessibilityService() {
             } else {
                 goHome()
             }
-        }
+        } }
     }
 
     /** WakeActivity קוראת לזה אחרי שהנעילה נפתחה (או נכשלה). */
     fun onUnlockResult(unlocked: Boolean) {
-        handler.post {
-            if (!running) return@post
+        handler.post { safe("פתיחת נעילה") {
+            if (!running) return@safe
             if (unlocked) {
                 log("הנעילה נפתחה")
                 goHome()
             } else {
                 done("הטלפון נעול ולא הצלחתי לפתוח אותו. צריך Smart Lock לרכב")
             }
-        }
+        } }
     }
 
     private fun goHome() {
         performGlobalAction(GLOBAL_ACTION_HOME)
-        handler.postDelayed({ findIcon(0) }, 900)
+        later("מסך הבית", 900) { findIcon(0) }
     }
 
     private fun findIcon(attempt: Int) {
@@ -88,7 +104,7 @@ class VoiceTapService : AccessibilityService() {
         val icon = findNode { isClaudeIconLabel(it) }
         if (icon == null) {
             if (attempt < 5) {
-                handler.postDelayed({ findIcon(attempt + 1) }, 400)
+                later("חיפוש האייקון", 400) { findIcon(attempt + 1) }
             } else {
                 log("האייקון של Claude לא נמצא במסך הבית")
                 openClaudeAndTapVoice()
@@ -97,7 +113,7 @@ class VoiceTapService : AccessibilityService() {
         }
         log("נמצא האייקון, לחיצה ארוכה")
         longPress(icon)
-        handler.postDelayed({ findShortcut(0) }, 1000)
+        later("תפריט האייקון", 1000) { findShortcut(0) }
     }
 
     private fun findShortcut(attempt: Int) {
@@ -105,7 +121,7 @@ class VoiceTapService : AccessibilityService() {
         val item = findNode { isStartVoiceStrict(it) } ?: findNode { isStartVoiceLoose(it) }
         if (item == null) {
             if (attempt < 6) {
-                handler.postDelayed({ findShortcut(attempt + 1) }, 400)
+                later("תפריט האייקון", 400) { findShortcut(attempt + 1) }
             } else {
                 log("\"Start voice\" לא הופיע בתפריט. ראיתי: " + visibleLabels().joinToString(" | ").take(300))
                 performGlobalAction(GLOBAL_ACTION_BACK)
@@ -130,7 +146,7 @@ class VoiceTapService : AccessibilityService() {
             done("לא הצלחתי לפתוח את Claude")
             return
         }
-        handler.postDelayed({ findVoiceButton(0) }, 1800)
+        later("כפתור הקול", 1800) { findVoiceButton(0) }
     }
 
     private fun findVoiceButton(attempt: Int) {
@@ -141,7 +157,7 @@ class VoiceTapService : AccessibilityService() {
                 (("קול" in l) && "הקלט" !in l && "הכתב" !in l)
         }
         if (button == null) {
-            if (attempt < 5) handler.postDelayed({ findVoiceButton(attempt + 1) }, 500)
+            if (attempt < 5) later("כפתור הקול", 500) { findVoiceButton(attempt + 1) }
             else done("Claude נפתח, אבל לא מצאתי בו כפתור קול. ראיתי: " + visibleLabels(claudePackage).joinToString(" | ").take(300))
             return
         }
@@ -231,7 +247,11 @@ class VoiceTapService : AccessibilityService() {
     private fun gestureAt(node: AccessibilityNodeInfo, durationMs: Long) {
         val r = Rect()
         node.getBoundsInScreen(r)
-        val path = Path().apply { moveTo(r.exactCenterX(), r.exactCenterY()) }
+        val dm = resources.displayMetrics
+        val x = r.exactCenterX().coerceIn(1f, dm.widthPixels - 2f)
+        val y = r.exactCenterY().coerceIn(1f, dm.heightPixels - 2f)
+        // קו של פיקסל אחד: נתיב עם נקודה בלבד נדחה בחלק מהמכשירים
+        val path = Path().apply { moveTo(x, y); lineTo(x + 1f, y) }
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs))
             .build()
@@ -242,7 +262,7 @@ class VoiceTapService : AccessibilityService() {
         running = false
         handler.removeCallbacksAndMessages(null)
         log(message)
-        resultListener?.invoke(message, success)
+        try { resultListener?.invoke(message, success) } catch (e: Exception) { Log.w(TAG, "listener", e) }
     }
 
     private fun log(message: String) {

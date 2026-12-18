@@ -68,11 +68,16 @@ object VoiceLog {
     private const val KEY = "lines"
     private const val MAX = 12
 
-    fun add(context: Context, message: String) {
-        val sp = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-        val time = java.text.SimpleDateFormat("dd/MM HH:mm:ss", java.util.Locale.US).format(java.util.Date())
-        val lines = (listOf("$time  $message") + lines(context)).take(MAX)
-        sp.edit().putString(KEY, lines.joinToString("\n")).apply()
+    fun add(context: Context, message: String, now: Boolean = false) {
+        try {
+            val sp = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            val time = java.text.SimpleDateFormat("dd/MM HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+            val lines = (listOf("$time  $message") + lines(context)).take(MAX)
+            val edit = sp.edit().putString(KEY, lines.joinToString("\n"))
+            if (now) edit.commit() else edit.apply()
+        } catch (e: Exception) {
+            android.util.Log.w("ClaudeAuto", "VoiceLog failed", e)
+        }
     }
 
     fun lines(context: Context): List<String> {
@@ -92,5 +97,24 @@ fun voiceServiceEnabledInSettings(context: Context): Boolean {
     ) ?: return false
     return list.split(':').any {
         it.startsWith(context.packageName + "/") && it.contains("VoiceTapService")
+    }
+}
+
+
+/** רושם ביומן כל קריסה של האפליקציה, כדי שנראה בדיוק מה קרס. */
+object CrashLog {
+    @Volatile private var installed = false
+
+    fun install(context: Context) {
+        if (installed) return
+        installed = true
+        val app = context.applicationContext
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, e ->
+            val where = e.stackTrace.firstOrNull { it.className.startsWith("com.elad") }
+                ?: e.stackTrace.firstOrNull()
+            VoiceLog.add(app, "קריסה: ${e.javaClass.simpleName}: ${e.message?.take(160)} @ ${where?.fileName}:${where?.lineNumber}", now = true)
+            previous?.uncaughtException(thread, e)
+        }
     }
 }
