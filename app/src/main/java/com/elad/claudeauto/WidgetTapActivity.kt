@@ -70,13 +70,14 @@ class WidgetTapActivity : Activity() {
 
     private fun fail(message: String) {
         VoiceLog.add(this, message)
-        // גיבוי: שירות הנגישות, אם הוא פעיל
-        val service = VoiceTapService.instance
-        if (service != null) {
-            VoiceLog.add(this, "עובר לגיבוי: שירות הנגישות")
+        // גיבוי: פותחים את האפליקציה כרגיל, בלי שיחה קולית
+        try {
             val prefs = Prefs(this)
-            if (slot == WidgetVoice.SLOT_DUET) service.startVoiceInApp(prefs.duetPackage)
-            else service.startVoice(prefs.claudePackage)
+            val id = if (slot == WidgetVoice.SLOT_DUET) Prefs.ID_DUET_PLAIN else Prefs.ID_CLAUDE
+            Launcher.launch(this, prefs.target(id))
+            VoiceLog.add(this, "נפתחה האפליקציה בלי שיחה קולית")
+        } catch (e: Exception) {
+            VoiceLog.add(this, "גם הפתיחה הרגילה נכשלה: ${e.javaClass.simpleName}")
         }
         finishSoon()
     }

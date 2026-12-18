@@ -25,10 +25,6 @@ object Launcher {
         NOTIFIED,
         /** האפליקציה לא מותקנת או שהקישור לא תקין. */
         NOT_FOUND,
-        /** שירות הנגישות כבוי בהגדרות, לכן נפתח רק Claude. */
-        SERVICE_OFF,
-        /** השירות מסומן כפעיל אבל המערכת עצרה אותו, לכן נפתח רק Claude. */
-        SERVICE_STOPPED,
         /** הווידג'ט עוד לא חובר באפליקציה בטלפון. */
         WIDGET_MISSING,
     }
@@ -76,37 +72,6 @@ object Launcher {
                 VoiceLog.add(app, "פתיחת הווידג'ט נכשלה: ${e.javaClass.simpleName}")
                 Result.NOT_FOUND
             }
-        }
-        if (target.id == Prefs.ID_DUET) {
-            val prefs = Prefs(app)
-            val service = VoiceTapService.instance
-            if (service != null) {
-                // פותח את Claude Duet ולוחץ על כפתור הקול שבתוכו
-                service.startVoiceInApp(prefs.duetPackage)
-                return Result.OPENED
-            }
-            VoiceLog.add(app, "Claude Duet: שירות הנגישות לא רץ, נפתח רק Claude Duet")
-            val opened = launch(app, prefs.target(Prefs.ID_DUET_PLAIN))
-            return if (opened == Result.OPENED) Result.SERVICE_OFF else opened
-        }
-        if (target.id == Prefs.ID_VOICE) {
-            val prefs = Prefs(app)
-            val service = VoiceTapService.instance
-            if (service != null) {
-                // שירות הנגישות לוחץ בשבילך: לחיצה ארוכה על Claude > "Start voice"
-                service.startVoice(prefs.claudePackage)
-                return Result.OPENED
-            }
-            // השירות לא רץ: פותחים את Claude כרגיל ומסבירים למה
-            val enabled = voiceServiceEnabledInSettings(app)
-            VoiceLog.add(
-                app,
-                if (enabled) "נלחץ \"שיחה קולית\", אבל המערכת עצרה את שירות הנגישות. נפתח רק Claude"
-                else "נלחץ \"שיחה קולית\", אבל שירות הנגישות כבוי בהגדרות. נפתח רק Claude"
-            )
-            val opened = launch(app, prefs.target(Prefs.ID_CLAUDE))
-            if (opened != Result.OPENED) return opened
-            return if (enabled) Result.SERVICE_STOPPED else Result.SERVICE_OFF
         }
         val intent = buildIntent(app, target) ?: return Result.NOT_FOUND
         return start(app, target, intent)

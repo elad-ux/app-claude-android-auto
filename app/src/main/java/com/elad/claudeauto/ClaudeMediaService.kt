@@ -23,11 +23,11 @@ class ClaudeMediaService : MediaBrowserServiceCompat() {
 
     private val callback = object : MediaSessionCompat.Callback() {
         override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) = open(mediaId)
-        override fun onPlay() = open(Prefs.ID_VOICE)
+        override fun onPlay() = open(Prefs.ID_VOICE_WIDGET)
         override fun onPlayFromSearch(query: String?, extras: Bundle?) {
             val wantsDuet = query?.contains("duet", ignoreCase = true) == true ||
                 query?.contains("דואט") == true
-            open(if (wantsDuet) Prefs.ID_DUET else Prefs.ID_VOICE)
+            open(if (wantsDuet) Prefs.ID_DUET_WIDGET else Prefs.ID_VOICE_WIDGET)
         }
         override fun onStop() = setState(PlaybackStateCompat.STATE_STOPPED, null)
         override fun onPause() = setState(PlaybackStateCompat.STATE_PAUSED, null)
@@ -41,18 +41,11 @@ class ClaudeMediaService : MediaBrowserServiceCompat() {
         }
         sessionToken = session.sessionToken
         setState(PlaybackStateCompat.STATE_NONE, null)
-        VoiceTapService.resultListener = { message, success ->
-            handler.post {
-                if (success) setState(PlaybackStateCompat.STATE_PAUSED, null)
-                else setState(PlaybackStateCompat.STATE_ERROR, message)
-            }
-        }
     }
 
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
 
     override fun onDestroy() {
-        VoiceTapService.resultListener = null
         session.release()
         super.onDestroy()
     }
@@ -106,10 +99,6 @@ class ClaudeMediaService : MediaBrowserServiceCompat() {
                 setState(PlaybackStateCompat.STATE_ERROR, "לחצו על ההתראה בטלפון כדי לפתוח")
             Launcher.Result.NOT_FOUND ->
                 setState(PlaybackStateCompat.STATE_ERROR, "האפליקציה לא נמצאה בטלפון. בדקו בהגדרות")
-            Launcher.Result.SERVICE_OFF ->
-                setState(PlaybackStateCompat.STATE_ERROR, "שירות הנגישות כבוי בטלפון, לכן נפתח רק Claude")
-            Launcher.Result.SERVICE_STOPPED ->
-                setState(PlaybackStateCompat.STATE_ERROR, "המערכת עצרה את שירות הנגישות, לכן נפתח רק Claude")
             Launcher.Result.WIDGET_MISSING ->
                 setState(PlaybackStateCompat.STATE_ERROR, "הווידג'ט לא מחובר. חברו אותו באפליקציה בטלפון כשהרכב עומד")
         }
@@ -117,17 +106,9 @@ class ClaudeMediaService : MediaBrowserServiceCompat() {
 
     private fun subtitle(id: String): String {
         val v = "גרסה ${appVersion(this)}"
-        if (id == Prefs.ID_VOICE_WIDGET || id == Prefs.ID_DUET_WIDGET) {
-            val slot = if (id == Prefs.ID_DUET_WIDGET) WidgetVoice.SLOT_DUET else WidgetVoice.SLOT_CLAUDE
-            val w = if (WidgetVoice.isConfigured(this, slot)) "ווידג'ט: מחובר" else "ווידג'ט: לא מחובר"
-            return "$w · $v"
-        }
-        val state = when {
-            VoiceTapService.instance != null -> "שירות קול: פעיל"
-            voiceServiceEnabledInSettings(this) -> "שירות קול: נעצר"
-            else -> "שירות קול: כבוי"
-        }
-        return "$state · $v"
+        val slot = if (id == Prefs.ID_DUET_WIDGET) WidgetVoice.SLOT_DUET else WidgetVoice.SLOT_CLAUDE
+        val w = if (WidgetVoice.isConfigured(this, slot)) "ווידג'ט: מחובר" else "ווידג'ט: לא מחובר"
+        return "$w · $v"
     }
 
     private fun setState(state: Int, error: String?) {

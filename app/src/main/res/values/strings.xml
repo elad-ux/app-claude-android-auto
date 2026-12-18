@@ -1,6 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Claude ברכב</string>
-    <string name="a11y_label">Claude ברכב: שיחה קולית</string>
-    <string name="a11y_description">פועל רק כשלוחצים על \"שיחה קולית עם Claude\" במסך הרכב או על כפתור הבדיקה. הוא עובר למסך הבית, לוחץ לחיצה ארוכה על האייקון של Claude ובוחר \"Start voice\", כדי שלא תצטרכו לגעת בטלפון בזמן נהיגה. הוא לא שומר ולא שולח שום מידע.</string>
 </resources>

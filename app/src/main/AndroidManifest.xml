@@ -44,12 +44,6 @@
             </intent-filter>
         </activity>
 
-        <activity
-            android:name=".WakeActivity"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:noHistory="true"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <!-- מארח בשקט את הווידג'ט של Claude ולוחץ עליו. לא מוצג ולא נשאר ברשימת האחרונים. -->
         <activity
@@ -60,17 +54,5 @@
             android:taskAffinity="com.elad.claudeauto.widgettap"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
-        <service
-            android:name=".VoiceTapService"
-            android:exported="false"
-            android:label="@string/a11y_label"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/voice_tap_service" />
-        </service>
     </application>
 </manifest>

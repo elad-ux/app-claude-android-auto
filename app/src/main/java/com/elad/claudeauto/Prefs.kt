@@ -38,10 +38,8 @@ class Prefs(context: Context) {
     /** הכפתורים במסך הרכב. */
     fun targets(): List<Target> = buildList {
         add(Target(ID_VOICE_WIDGET, "Claude · שיחה קולית (ווידג'ט)", claudePackage, ""))
-        add(Target(ID_VOICE, "Claude · שיחה קולית (לחיצה ארוכה)", claudePackage, ""))
         if (installed(duetPackage) || duetIntent.isNotBlank()) {
             add(Target(ID_DUET_WIDGET, "Claude Duet · שיחה קולית (ווידג'ט)", duetPackage, ""))
-            add(Target(ID_DUET, "Claude Duet · שיחה קולית (פתיחה ולחיצה)", duetPackage, duetIntent))
         }
     }
 
@@ -54,9 +52,7 @@ class Prefs(context: Context) {
     companion object {
         /** שם החבילה של אפליקציית Claude בגוגל פליי. */
         const val DEFAULT_CLAUDE_PACKAGE = "com.anthropic.claude"
-        const val ID_VOICE = "voice"
         const val ID_CLAUDE = "claude"
-        const val ID_DUET = "duet"
         const val ID_VOICE_WIDGET = "voice_widget"
         const val ID_DUET_WIDGET = "duet_widget"
         const val ID_DUET_PLAIN = "duet_plain"
@@ -106,14 +102,6 @@ object VoiceLog {
 }
 
 /** האם שירות הנגישות מסומן כפעיל בהגדרות (גם אם המערכת עצרה אותו). */
-fun voiceServiceEnabledInSettings(context: Context): Boolean {
-    val list = android.provider.Settings.Secure.getString(
-        context.contentResolver, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-    ) ?: return false
-    return list.split(':').any {
-        it.startsWith(context.packageName + "/") && it.contains("VoiceTapService")
-    }
-}
 
 
 /** רושם ביומן כל קריסה של האפליקציה, כדי שנראה בדיוק מה קרס. */
