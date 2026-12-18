@@ -19,6 +19,8 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 
 /** מסך הגדרות בטלפון: הרשאות, איזו אפליקציה לפתוח, וכפתורי בדיקה. */
 class MainActivity : AppCompatActivity() {
@@ -99,7 +101,18 @@ class MainActivity : AppCompatActivity() {
         root.addView(button("בדיקה: פתח את Claude") { save(); report(Launcher.launch(this, prefs.target(Prefs.ID_CLAUDE))) })
         root.addView(button("בדיקה: פתח את Claude Duet") { save(); report(Launcher.launch(this, prefs.target(Prefs.ID_DUET))) })
 
-        setContentView(ScrollView(this).apply { addView(root) })
+        val scroll = ScrollView(this).apply { addView(root) }
+        setContentView(scroll)
+        // אנדרואיד 15 מציג את האפליקציה עד הקצוות. שומרים מרווח לשורת הסטטוס ולפס הניווט.
+        ViewCompat.setOnApplyWindowInsetsListener(scroll) { v, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or
+                    WindowInsetsCompat.Type.displayCutout() or
+                    WindowInsetsCompat.Type.ime()
+            )
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
 
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
