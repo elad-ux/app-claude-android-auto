@@ -4,10 +4,13 @@ import android.app.Activity
 import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
+import android.app.KeyguardManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import android.view.WindowManager
 import android.widget.FrameLayout
 
 /**
@@ -26,6 +29,41 @@ class WidgetTapActivity : Activity() {
         super.onCreate(savedInstanceState)
         CrashLog.install(this)
         slot = intent.getStringExtra(EXTRA_SLOT) ?: WidgetVoice.SLOT_CLAUDE
+        // מוצגים גם מעל מסך הנעילה, ומדליקים את המסך
+        if (Build.VERSION.SDK_INT >= 27) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        } else {
+            @Suppress("DEPRECATION")
+            window.addFlags(
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            )
+        }
+        val km = getSystemService(KeyguardManager::class.java)
+        if (km != null && km.isKeyguardLocked) {
+            // הטלפון נעול: מבקשים מהמערכת לבטל את הנעילה. עם Smart Lock פעיל זה עובר בלי החלקה וקוד.
+            VoiceLog.add(this, "הטלפון נעול: מבקש לבטל את הנעילה")
+            handler.postDelayed({
+                if (!started) fail("הנעילה לא בוטלה תוך 20 שניות. צריך Smart Lock פעיל, או לפתוח את הטלפון")
+            }, 20_000)
+            km.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
+                override fun onDismissSucceeded() {
+                    VoiceLog.add(this@WidgetTapActivity, "✓ הנעילה בוטלה")
+                    startTap()
+                }
+                override fun onDismissCancelled() = fail("ביטול הנעילה בוטל")
+                override fun onDismissError() = fail("המערכת לא הסכימה לבטל את הנעילה")
+            })
+        } else {
+            startTap()
+        }
+    }
+
+    private var started = false
+
+    private fun startTap() {
+        if (started || finished) return
+        started = true
         try {
             val id = WidgetVoice.widgetId(this, slot)
             val info = AppWidgetManager.getInstance(this).getAppWidgetInfo(id)
@@ -69,6 +107,7 @@ class WidgetTapActivity : Activity() {
     }
 
     private fun fail(message: String) {
+        if (finished) return
         VoiceLog.add(this, message)
         // גיבוי: פותחים את האפליקציה כרגיל, בלי שיחה קולית
         try {
