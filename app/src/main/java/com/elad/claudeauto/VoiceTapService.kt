@@ -99,9 +99,19 @@ class VoiceTapService : AccessibilityService() {
         later("מסך הבית", 900) { findIcon(0) }
     }
 
+    /** חבילת מסך הבית (One UI Home בסמסונג). מחפשים את האייקון ואת התפריט רק בה. */
+    private fun launcherPackage(): String? = try {
+        packageManager.resolveActivity(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0
+        )?.activityInfo?.packageName
+    } catch (e: Exception) {
+        null
+    }
+
     private fun findIcon(attempt: Int) {
         if (!running) return
-        val icon = findNode { isClaudeIconLabel(it) }
+        val home = launcherPackage()
+        val icon = findNode(home, ::looksLikeIcon) { isClaudeIconLabel(it) }
         if (icon == null) {
             if (attempt < 5) {
                 later("חיפוש האייקון", 400) { findIcon(attempt + 1) }
@@ -113,19 +123,27 @@ class VoiceTapService : AccessibilityService() {
         }
         log("נמצא האייקון, לחיצה ארוכה")
         longPress(icon)
-        later("תפריט האייקון", 1000) { findShortcut(0) }
+        later("תפריט האייקון", 900) { findShortcut(0) }
     }
 
     private fun findShortcut(attempt: Int) {
         if (!running) return
-        val item = findNode { isStartVoiceStrict(it) } ?: findNode { isStartVoiceLoose(it) }
+        // רק הפריט "Start voice" בתפריט של מסך הבית. אף פעם לא לוחצים על משהו אחר.
+        val item = findNode(launcherPackage(), ::looksLikeMenuRow) { isStartVoiceStrict(it) }
         if (item == null) {
             if (attempt < 6) {
                 later("תפריט האייקון", 400) { findShortcut(attempt + 1) }
             } else {
-                log("\"Start voice\" לא הופיע בתפריט. ראיתי: " + visibleLabels().joinToString(" | ").take(300))
+                log("\"Start voice\" לא הופיע בתפריט, לא לחצתי על כלום. ראיתי: " + visibleLabels().joinToString(" | ").take(300))
+                // יציאה ממצב עריכה של מסך הבית, אם נכנסנו אליו בטעות
                 performGlobalAction(GLOBAL_ACTION_BACK)
-                openClaudeAndTapVoice()
+                later("יציאה ממצב עריכה", 400) {
+                    performGlobalAction(GLOBAL_ACTION_BACK)
+                    later("יציאה ממצב עריכה", 400) {
+                        performGlobalAction(GLOBAL_ACTION_HOME)
+                        later("פתיחת Claude", 600) { openClaudeAndTapVoice() }
+                    }
+                }
             }
             return
         }
@@ -178,14 +196,28 @@ class VoiceTapService : AccessibilityService() {
 
     private fun isStartVoiceStrict(label: String): Boolean {
         val l = label.trim().lowercase()
-        return l == "start voice" || l.startsWith("start voice") ||
-            (l.contains("התחל") && l.contains("קול"))
+        if (l.length > 40) return false
+        return l == "start voice" || l.startsWith("start voice") || l == "voice mode" ||
+            (l.contains("התחל") && l.contains("קול")) || l == "שיחה קולית" || l == "מצב קולי"
     }
 
-    private fun isStartVoiceLoose(label: String): Boolean {
-        val l = label.trim().lowercase()
-        if (l.contains("record") || l.contains("הקלט")) return false
-        return (l.contains("voice") && l.length <= 30) || l.contains("קולי")
+    private fun screen(): Pair<Int, Int> =
+        resources.displayMetrics.let { it.widthPixels to it.heightPixels }
+
+    /** אייקון: קטן ובתוך המסך. מונע לחיצה ארוכה על כל מסך הבית. */
+    private fun looksLikeIcon(n: AccessibilityNodeInfo): Boolean {
+        val r = Rect().also { n.getBoundsInScreen(it) }
+        val (w, h) = screen()
+        return n.isVisibleToUser && r.width() in 1..(w * 45 / 100) && r.height() in 1..(h * 25 / 100) &&
+            r.left >= 0 && r.top >= 0 && r.right <= w && r.bottom <= h
+    }
+
+    /** שורה בתפריט: לא רחבה מהמסך ולא גבוהה מרבע ממנו. */
+    private fun looksLikeMenuRow(n: AccessibilityNodeInfo): Boolean {
+        val r = Rect().also { n.getBoundsInScreen(it) }
+        val (w, h) = screen()
+        return n.isVisibleToUser && r.width() in 1..w && r.height() in 1..(h / 4) &&
+            r.left >= 0 && r.top >= 0
     }
 
     private fun roots(): List<AccessibilityNodeInfo> = buildList {
@@ -197,23 +229,27 @@ class VoiceTapService : AccessibilityService() {
         }
     }
 
-    private fun findNode(pkg: String? = null, match: (String) -> Boolean): AccessibilityNodeInfo? {
+    private fun findNode(
+        pkg: String? = null,
+        accept: (AccessibilityNodeInfo) -> Boolean = { true },
+        match: (String) -> Boolean,
+    ): AccessibilityNodeInfo? {
         for (root in roots()) {
             if (pkg != null && root.packageName?.toString() != pkg) continue
-            search(root, match, 0)?.let { return it }
+            search(root, { n, l -> match(l) && accept(n) }, 0)?.let { return it }
         }
         return null
     }
 
     private fun search(
         node: AccessibilityNodeInfo,
-        match: (String) -> Boolean,
+        match: (AccessibilityNodeInfo, String) -> Boolean,
         depth: Int,
     ): AccessibilityNodeInfo? {
         if (depth > 40) return null
         val text = node.text?.toString()
         val desc = node.contentDescription?.toString()
-        if ((text != null && match(text)) || (desc != null && match(desc))) return node
+        if ((text != null && match(node, text)) || (desc != null && match(node, desc))) return node
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
             search(child, match, depth + 1)?.let { return it }
@@ -221,10 +257,15 @@ class VoiceTapService : AccessibilityService() {
         return null
     }
 
-    private fun ancestorWith(node: AccessibilityNodeInfo, action: Int): AccessibilityNodeInfo? {
+    private fun ancestorWith(
+        node: AccessibilityNodeInfo,
+        action: Int,
+        sizeOk: (AccessibilityNodeInfo) -> Boolean,
+    ): AccessibilityNodeInfo? {
         var n: AccessibilityNodeInfo? = node
         var steps = 0
-        while (n != null && steps < 6) {
+        while (n != null && steps < 3) {
+            if (!sizeOk(n)) return null
             if (n.actionList.any { it.id == action }) return n
             n = n.parent
             steps++
@@ -232,14 +273,15 @@ class VoiceTapService : AccessibilityService() {
         return null
     }
 
+    /** לחיצה ארוכה רק על האייקון עצמו או על מסגרת בגודל אייקון, לעולם לא על כל מסך הבית. */
     private fun longPress(node: AccessibilityNodeInfo) {
-        val target = ancestorWith(node, AccessibilityNodeInfo.ACTION_LONG_CLICK)
+        val target = ancestorWith(node, AccessibilityNodeInfo.ACTION_LONG_CLICK, ::looksLikeIcon)
         if (target?.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK) == true) return
-        gestureAt(node, 1200)
+        gestureAt(node, 650)
     }
 
     private fun click(node: AccessibilityNodeInfo) {
-        val target = ancestorWith(node, AccessibilityNodeInfo.ACTION_CLICK)
+        val target = ancestorWith(node, AccessibilityNodeInfo.ACTION_CLICK, ::looksLikeMenuRow)
         if (target?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return
         gestureAt(node, 60)
     }
