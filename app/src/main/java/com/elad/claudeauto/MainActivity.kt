@@ -32,6 +32,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var duetPkg: EditText
     private lateinit var duetIntent: EditText
     private lateinit var found: LinearLayout
+    /** מה שמוצג בטלפון לכל ווידג'ט: Claude ו-Claude Duet. */
+    private class SlotUi(val status: TextView, val buttons: LinearLayout, val preview: android.widget.FrameLayout)
+    private val slotUi = mutableMapOf<String, SlotUi>()
+    private var pendingWidgetId = android.appwidget.AppWidgetManager.INVALID_APPWIDGET_ID
+    private var pendingSlot = WidgetVoice.SLOT_CLAUDE
+    private var previewHost: android.appwidget.AppWidgetHost? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -86,20 +92,20 @@ class MainActivity : AppCompatActivity() {
         found = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(found)
 
-        root.addView(text("בדיקה", 18f))
-        root.addView(button("בדיקה: שיחה קולית עם Claude (מתחיל אחרי 3 שניות)") {
-            save()
-            Toast.makeText(this, "מחכה 3 שניות. עברו למסך הבית", Toast.LENGTH_SHORT).show()
-            status.postDelayed({
-                try {
-                    report(Launcher.launch(this, prefs.target(Prefs.ID_VOICE)))
-                } catch (e: Exception) {
-                    VoiceLog.add(this, "שגיאה בבדיקה: ${e.javaClass.simpleName}: ${e.message?.take(120)}")
-                }
-            }, 3000)
-        })
-        root.addView(button("בדיקה: פתח את Claude") { save(); report(Launcher.launch(this, prefs.target(Prefs.ID_CLAUDE))) })
-        root.addView(button("בדיקה: פתח את Claude Duet") { save(); report(Launcher.launch(this, prefs.target(Prefs.ID_DUET))) })
+        root.addView(text("הדרך המהירה: דרך ווידג'ט", 18f))
+        root.addView(text(
+            "האפליקציה מחזיקה בתוכה את הווידג'ט, בלי להציג אותו במסך הבית, ולוחצת עליו כשלוחצים ברכב על כפתור עם המילה \"ווידג'ט\". " +
+                "חיבור חד-פעמי לכל אפליקציה: בוחרים ווידג'ט, מאשרים פעם אחת \"לאפשר יצירת ווידג'טים\", ואז בוחרים את כפתור השיחה הקולית. " +
+                "עושים את זה רק כשהרכב עומד."
+        ))
+        addSlotSection(root, WidgetVoice.SLOT_CLAUDE, "Claude", Prefs.ID_VOICE_WIDGET)
+        addSlotSection(root, WidgetVoice.SLOT_DUET, "Claude Duet", Prefs.ID_DUET_WIDGET)
+        root.addView(button("ניסוי: פתיחת Claude עם בקשה לשיחה קולית") { tryDirectVoice() })
+
+        root.addView(text("בדיקת הכפתורים שברכב (כל בדיקה מתחילה אחרי 3 שניות)", 18f))
+        prefs.targets().forEach { t ->
+            root.addView(button("בדיקה: ${t.title}") { save(); delayedTest(t.id) })
+        }
 
         val scroll = ScrollView(this).apply { addView(root) }
         setContentView(scroll)
@@ -124,6 +130,180 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refreshStatus()
+        showWidgets()
+    }
+
+    override fun onStop() {
+        try { previewHost?.stopListening() } catch (_: Exception) {}
+        super.onStop()
+    }
+
+    // ---------- ווידג'ט ----------
+
+    private fun addSlotSection(root: LinearLayout, slot: String, name: String, carId: String) {
+        root.addView(text("ווידג'ט של $name", 16f))
+        val ui = SlotUi(
+            text(""),
+            LinearLayout(this).apply { orientation = LinearLayout.VERTICAL },
+            android.widget.FrameLayout(this),
+        )
+        slotUi[slot] = ui
+        root.addView(ui.status)
+        root.addView(button("חיבור לווידג'ט של $name (פעם אחת)") { pickWidget(slot) })
+        root.addView(ui.buttons)
+        root.addView(ui.preview)
+        root.addView(button("ניתוק הווידג'ט של $name") { WidgetVoice.clear(this, slot); showWidget(slot) })
+    }
+
+    private fun delayedTest(id: String) {
+        Toast.makeText(this, "מחכה 3 שניות", Toast.LENGTH_SHORT).show()
+        status.postDelayed({
+            try {
+                report(Launcher.launch(this, prefs.target(id)))
+            } catch (e: Exception) {
+                VoiceLog.add(this, "שגיאה בבדיקה: ${e.javaClass.simpleName}: ${e.message?.take(120)}")
+            }
+        }, 3000)
+    }
+
+    private fun slotPackage(slot: String) =
+        if (slot == WidgetVoice.SLOT_DUET) prefs.duetPackage else prefs.claudePackage
+
+    private fun slotName(slot: String) = if (slot == WidgetVoice.SLOT_DUET) "Claude Duet" else "Claude"
+
+    private fun pickWidget(slot: String) {
+        val list = WidgetVoice.providers(this, slotPackage(slot))
+        if (list.isEmpty()) {
+            Toast.makeText(this, "לא נמצאו ווידג'טים של ${slotName(slot)}", Toast.LENGTH_LONG).show()
+            VoiceLog.add(this, "לא נמצאו ווידג'טים של ${slotName(slot)} (${slotPackage(slot)})")
+            return
+        }
+        val names = list.map { it.loadLabel(packageManager) + "\n" + it.provider.shortClassName }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("איזה ווידג'ט של ${slotName(slot)}?")
+            .setItems(names) { _, which -> bindWidget(slot, list[which]) }
+            .show()
+    }
+
+    private fun bindWidget(slot: String, info: android.appwidget.AppWidgetProviderInfo) {
+        WidgetVoice.clear(this, slot)
+        val id = WidgetVoice.host(this).allocateAppWidgetId()
+        pendingWidgetId = id
+        pendingSlot = slot
+        val am = android.appwidget.AppWidgetManager.getInstance(this)
+        if (am.bindAppWidgetIdIfAllowed(id, info.provider)) {
+            afterBind(id, info)
+        } else {
+            @Suppress("DEPRECATION")
+            startActivityForResult(
+                Intent(android.appwidget.AppWidgetManager.ACTION_APPWIDGET_BIND)
+                    .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                    .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider),
+                REQ_BIND
+            )
+        }
+    }
+
+    private fun afterBind(id: Int, info: android.appwidget.AppWidgetProviderInfo) {
+        if (info.configure != null) {
+            try {
+                WidgetVoice.host(this).startAppWidgetConfigureActivityForResult(this, id, 0, REQ_CONFIGURE, null)
+                return
+            } catch (e: Exception) {
+                VoiceLog.add(this, "מסך ההגדרה של הווידג'ט לא נפתח: ${e.javaClass.simpleName}")
+            }
+        }
+        finishBind(id, info)
+    }
+
+    private fun finishBind(id: Int, info: android.appwidget.AppWidgetProviderInfo) {
+        val slot = pendingSlot
+        WidgetVoice.saveWidget(this, slot, id, info.provider)
+        pendingWidgetId = android.appwidget.AppWidgetManager.INVALID_APPWIDGET_ID
+        VoiceLog.add(this, "הווידג'ט של ${slotName(slot)} חובר")
+        showWidget(slot)
+    }
+
+    @Deprecated("startActivityForResult")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        val id = pendingWidgetId
+        if (id == android.appwidget.AppWidgetManager.INVALID_APPWIDGET_ID) return
+        val info = android.appwidget.AppWidgetManager.getInstance(this).getAppWidgetInfo(id)
+        if (resultCode != RESULT_OK || info == null) {
+            try { WidgetVoice.host(this).deleteAppWidgetId(id) } catch (_: Exception) {}
+            pendingWidgetId = android.appwidget.AppWidgetManager.INVALID_APPWIDGET_ID
+            Toast.makeText(this, "החיבור לווידג'ט בוטל", Toast.LENGTH_LONG).show()
+            return
+        }
+        when (requestCode) {
+            REQ_BIND -> afterBind(id, info)
+            REQ_CONFIGURE -> finishBind(id, info)
+        }
+    }
+
+    private fun showWidgets() {
+        showWidget(WidgetVoice.SLOT_CLAUDE)
+        showWidget(WidgetVoice.SLOT_DUET)
+    }
+
+    /** מציג כאן, בתוך האפליקציה בלבד, את הכפתורים שבווידג'ט כדי לבחור את כפתור השיחה הקולית. */
+    private fun showWidget(slot: String) {
+        val ui = slotUi[slot] ?: return
+        ui.buttons.removeAllViews()
+        ui.preview.removeAllViews()
+        if (!WidgetVoice.isConfigured(this, slot)) {
+            ui.status.text = "✗ לא מחובר. הכפתור \"(ווידג'ט)\" ברכב לא יעבוד עד שתחברו"
+            return
+        }
+        try {
+            val id = WidgetVoice.widgetId(this, slot)
+            val info = android.appwidget.AppWidgetManager.getInstance(this).getAppWidgetInfo(id)
+            if (info == null) {
+                ui.status.text = "✗ הווידג'ט נמחק. חברו אותו שוב"
+                return
+            }
+            val host = WidgetVoice.host(this).also { previewHost = it }
+            host.startListening()
+            val v = host.createView(applicationContext, id, info)
+            ui.preview.addView(v, android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                (160 * resources.displayMetrics.density).toInt()
+            ))
+            ui.preview.postDelayed({
+                ui.buttons.removeAllViews()
+                val chosen = WidgetVoice.findTarget(v, WidgetVoice.targetPath(this, slot), WidgetVoice.targetLabel(this, slot))
+                val all = WidgetVoice.clickables(v)
+                ui.status.text = when {
+                    chosen != null -> "✓ מחובר. כפתור שנבחר: ${chosen.label}"
+                    all.isEmpty() -> "מחובר, אבל לא נמצאו בו כפתורים"
+                    else -> "מחובר. בחרו למטה את כפתור השיחה הקולית"
+                }
+                all.forEach { c ->
+                    ui.buttons.addView(button("להשתמש בכפתור: ${c.label}") {
+                        WidgetVoice.saveTarget(this, slot, c.path, c.label)
+                        showWidget(slot)
+                    })
+                }
+            }, 400)
+        } catch (e: Exception) {
+            ui.status.text = "שגיאה בהצגת הווידג'ט: ${e.javaClass.simpleName}"
+        }
+    }
+
+    /** ניסוי: לפתוח את Claude עם אותם נתונים שהקיצור "Start voice" שולח. ייתכן ש-Claude יתעלם מהם. */
+    private fun tryDirectVoice() {
+        val launch = packageManager.getLaunchIntentForPackage(prefs.claudePackage) ?: return
+        launch.putExtra("com.anthropic.claude.intent.extra.QUICK_ACTION", "START_VOICE")
+            .putExtra("com.anthropic.claude.intent.extra.START_CHAT_MODE", "BELL_MODE")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            startActivity(launch)
+            VoiceLog.add(this, "ניסוי: Claude נפתח עם בקשה לשיחה קולית. בדקו אם נכנס לשיחה")
+        } catch (e: Exception) {
+            VoiceLog.add(this, "ניסוי נכשל: ${e.javaClass.simpleName}")
+        }
     }
 
     private fun refreshStatus() {
@@ -192,8 +372,14 @@ class MainActivity : AppCompatActivity() {
             Launcher.Result.NOT_FOUND -> "האפליקציה או הקישור לא נמצאו"
             Launcher.Result.SERVICE_OFF -> "שירות הנגישות כבוי, נפתח רק Claude"
             Launcher.Result.SERVICE_STOPPED -> "המערכת עצרה את שירות הנגישות, נפתח רק Claude"
+            Launcher.Result.WIDGET_MISSING -> "הווידג'ט לא מחובר"
         }
         Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+    }
+
+    companion object {
+        private const val REQ_BIND = 501
+        private const val REQ_CONFIGURE = 502
     }
 
     private fun text(s: String, size: Float = 15f) = TextView(this).apply {

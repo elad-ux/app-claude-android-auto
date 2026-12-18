@@ -1,0 +1,99 @@
+package com.elad.claudeauto
+
+import android.app.Activity
+import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetHostView
+import android.appwidget.AppWidgetManager
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import android.widget.FrameLayout
+
+/**
+ * מסך שקוף ובלתי נראה: מארח את הווידג'ט של Claude בלי להציג אותו,
+ * לוחץ על הכפתור שנבחר ונסגר. שום דבר לא מופיע במסך הבית.
+ */
+class WidgetTapActivity : Activity() {
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var host: AppWidgetHost? = null
+    private var hostView: AppWidgetHostView? = null
+    private var finished = false
+    private var slot = WidgetVoice.SLOT_CLAUDE
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        CrashLog.install(this)
+        slot = intent.getStringExtra(EXTRA_SLOT) ?: WidgetVoice.SLOT_CLAUDE
+        try {
+            val id = WidgetVoice.widgetId(this, slot)
+            val info = AppWidgetManager.getInstance(this).getAppWidgetInfo(id)
+            if (info == null) {
+                fail("הווידג'ט לא מחובר. חברו אותו באפליקציה בטלפון")
+                return
+            }
+            val h = WidgetVoice.host(this).also { host = it }
+            h.startListening()
+            val v = h.createView(applicationContext, id, info)
+            v.alpha = 0f
+            hostView = v
+            setContentView(FrameLayout(this).apply {
+                addView(v, FrameLayout.LayoutParams(800, 400))
+            })
+            tryTap(0)
+        } catch (e: Exception) {
+            fail("שגיאה בווידג'ט: ${e.javaClass.simpleName}: ${e.message?.take(120)}")
+        }
+    }
+
+    private fun tryTap(attempt: Int) {
+        if (finished) return
+        val v = hostView ?: return fail("אין תצוגת ווידג'ט")
+        val target = WidgetVoice.findTarget(v, WidgetVoice.targetPath(this, slot), WidgetVoice.targetLabel(this, slot))
+        if (target == null) {
+            if (attempt < 10) {
+                handler.postDelayed({ tryTap(attempt + 1) }, 150)
+            } else {
+                fail("לא מצאתי את הכפתור בווידג'ט")
+            }
+            return
+        }
+        try {
+            target.view.performClick()
+            VoiceLog.add(this, "✓ נלחץ \"${target.label}\" בווידג'ט ($slot)")
+        } catch (e: Exception) {
+            return fail("הלחיצה על הווידג'ט נכשלה: ${e.javaClass.simpleName}")
+        }
+        finishSoon()
+    }
+
+    private fun fail(message: String) {
+        VoiceLog.add(this, message)
+        // גיבוי: שירות הנגישות, אם הוא פעיל
+        val service = VoiceTapService.instance
+        if (service != null) {
+            VoiceLog.add(this, "עובר לגיבוי: שירות הנגישות")
+            val prefs = Prefs(this)
+            if (slot == WidgetVoice.SLOT_DUET) service.startVoiceInApp(prefs.duetPackage)
+            else service.startVoice(prefs.claudePackage)
+        }
+        finishSoon()
+    }
+
+    private fun finishSoon() {
+        if (finished) return
+        finished = true
+        handler.postDelayed({ finish() }, 300)
+    }
+
+    companion object {
+        const val EXTRA_SLOT = "slot"
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        try { host?.stopListening() } catch (_: Exception) {}
+        super.onDestroy()
+    }
+}

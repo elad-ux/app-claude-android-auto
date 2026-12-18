@@ -39,6 +39,7 @@ class TalkScreen(carContext: CarContext) : Screen(carContext) {
             Launcher.Result.NOT_FOUND -> "האפליקציה לא נמצאה בטלפון. בדקו בהגדרות"
             Launcher.Result.SERVICE_OFF -> "שירות הנגישות כבוי בטלפון, לכן נפתח רק Claude"
             Launcher.Result.SERVICE_STOPPED -> "המערכת עצרה את שירות הנגישות, לכן נפתח רק Claude"
+            Launcher.Result.WIDGET_MISSING -> "הווידג'ט לא מחובר. חברו אותו באפליקציה בטלפון"
         }
         invalidate()
     }

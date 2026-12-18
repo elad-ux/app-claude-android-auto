@@ -23,6 +23,8 @@ class VoiceTapService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     @Volatile private var running = false
     private var claudePackage = Prefs.DEFAULT_CLAUDE_PACKAGE
+    /** true: לא דרך מסך הבית, אלא פותחים את האפליקציה ולוחצים על כפתור הקול שבתוכה (Claude Duet). */
+    private var inAppOnly = false
 
     /** כל שלב רץ בתוך safe: שגיאה נרשמת ביומן ולא מקריסה את האפליקציה. */
     private fun safe(step: String, block: () -> Unit) {
@@ -60,11 +62,17 @@ class VoiceTapService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     /** נקרא מהרכב. רץ על ה-main thread. */
-    fun startVoice(pkg: String) {
+    fun startVoice(pkg: String) = begin(pkg, inApp = false)
+
+    /** פותח את האפליקציה ולוחץ על כפתור הקול שבתוכה. */
+    fun startVoiceInApp(pkg: String) = begin(pkg, inApp = true)
+
+    private fun begin(pkg: String, inApp: Boolean) {
         handler.post { safe("התחלה") {
             if (running) return@safe
             running = true
             claudePackage = pkg
+            inAppOnly = inApp
             handler.postDelayed({ if (running) done("נעצר אחרי 20 שניות בלי להגיע לשיחה") }, 20_000)
             val km = getSystemService(KeyguardManager::class.java)
             val pm = getSystemService(PowerManager::class.java)
@@ -95,6 +103,10 @@ class VoiceTapService : AccessibilityService() {
     }
 
     private fun goHome() {
+        if (inAppOnly) {
+            openClaudeAndTapVoice()
+            return
+        }
         performGlobalAction(GLOBAL_ACTION_HOME)
         later("מסך הבית", 900) { findIcon(0) }
     }
@@ -155,13 +167,13 @@ class VoiceTapService : AccessibilityService() {
         val intent = packageManager.getLaunchIntentForPackage(claudePackage)
             ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (intent == null) {
-            done("Claude לא מותקן")
+            done("$claudePackage לא מותקן")
             return
         }
         try {
             startActivity(intent)
         } catch (e: Exception) {
-            done("לא הצלחתי לפתוח את Claude")
+            done("לא הצלחתי לפתוח את $claudePackage")
             return
         }
         later("כפתור הקול", 1800) { findVoiceButton(0) }
@@ -171,16 +183,19 @@ class VoiceTapService : AccessibilityService() {
         if (!running) return
         val button = findNode(claudePackage) { label ->
             val l = label.lowercase()
-            ("voice" in l && "dictat" !in l && "record" !in l) ||
-                (("קול" in l) && "הקלט" !in l && "הכתב" !in l)
+            l.length <= 40 && (
+                ("voice" in l && "dictat" !in l && "record" !in l) ||
+                    ("קול" in l && "הקלט" !in l && "הכתב" !in l) ||
+                    (l == "call" || l == "start call" || l == "talk" || l == "live")
+                )
         }
         if (button == null) {
             if (attempt < 5) later("כפתור הקול", 500) { findVoiceButton(attempt + 1) }
-            else done("Claude נפתח, אבל לא מצאתי בו כפתור קול. ראיתי: " + visibleLabels(claudePackage).joinToString(" | ").take(300))
+            else done("$claudePackage נפתח, אבל לא מצאתי בו כפתור קול. ראיתי: " + visibleLabels(claudePackage).joinToString(" | ").take(300))
             return
         }
         click(button)
-        done("✓ נלחץ \"${label(button)}\" בתוך Claude", success = true)
+        done("✓ נלחץ \"${label(button)}\" בתוך $claudePackage", success = true)
     }
 
     // ---------- עזרים ----------

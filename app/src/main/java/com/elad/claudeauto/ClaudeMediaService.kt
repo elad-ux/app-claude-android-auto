@@ -110,12 +110,18 @@ class ClaudeMediaService : MediaBrowserServiceCompat() {
                 setState(PlaybackStateCompat.STATE_ERROR, "שירות הנגישות כבוי בטלפון, לכן נפתח רק Claude")
             Launcher.Result.SERVICE_STOPPED ->
                 setState(PlaybackStateCompat.STATE_ERROR, "המערכת עצרה את שירות הנגישות, לכן נפתח רק Claude")
+            Launcher.Result.WIDGET_MISSING ->
+                setState(PlaybackStateCompat.STATE_ERROR, "הווידג'ט לא מחובר. חברו אותו באפליקציה בטלפון כשהרכב עומד")
         }
     }
 
     private fun subtitle(id: String): String {
         val v = "גרסה ${appVersion(this)}"
-        if (id != Prefs.ID_VOICE) return "פותח בטלפון · $v"
+        if (id == Prefs.ID_VOICE_WIDGET || id == Prefs.ID_DUET_WIDGET) {
+            val slot = if (id == Prefs.ID_DUET_WIDGET) WidgetVoice.SLOT_DUET else WidgetVoice.SLOT_CLAUDE
+            val w = if (WidgetVoice.isConfigured(this, slot)) "ווידג'ט: מחובר" else "ווידג'ט: לא מחובר"
+            return "$w · $v"
+        }
         val state = when {
             VoiceTapService.instance != null -> "שירות קול: פעיל"
             voiceServiceEnabledInSettings(this) -> "שירות קול: נעצר"

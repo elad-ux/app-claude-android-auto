@@ -12,6 +12,7 @@ data class Target(
 )
 
 class Prefs(context: Context) {
+    private val app = context.applicationContext
     private val sp = context.applicationContext
         .getSharedPreferences("targets", Context.MODE_PRIVATE)
 
@@ -24,22 +25,31 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString(KEY_CLAUDE_INTENT, v.trim()).apply()
 
     var duetPackage: String
-        get() = sp.getString(KEY_DUET_PKG, "") ?: ""
+        get() = sp.getString(KEY_DUET_PKG, "")?.takeIf { it.isNotBlank() } ?: DEFAULT_DUET_PACKAGE
         set(v) = sp.edit().putString(KEY_DUET_PKG, v.trim()).apply()
 
     var duetIntent: String
         get() = sp.getString(KEY_DUET_INTENT, "") ?: ""
         set(v) = sp.edit().putString(KEY_DUET_INTENT, v.trim()).apply()
 
+    private fun installed(pkg: String) = pkg.isNotBlank() &&
+        app.packageManager.getLaunchIntentForPackage(pkg) != null
+
+    /** הכפתורים במסך הרכב. */
     fun targets(): List<Target> = buildList {
-        add(Target(ID_VOICE, "שיחה קולית עם Claude", claudePackage, ""))
-        add(Target(ID_CLAUDE, "פתח את Claude", claudePackage, claudeIntent))
-        if (duetPackage.isNotBlank() || duetIntent.isNotBlank()) {
-            add(Target(ID_DUET, "דבר עם Claude Duet", duetPackage, duetIntent))
+        add(Target(ID_VOICE_WIDGET, "Claude · שיחה קולית (ווידג'ט)", claudePackage, ""))
+        add(Target(ID_VOICE, "Claude · שיחה קולית (לחיצה ארוכה)", claudePackage, ""))
+        if (installed(duetPackage) || duetIntent.isNotBlank()) {
+            add(Target(ID_DUET_WIDGET, "Claude Duet · שיחה קולית (ווידג'ט)", duetPackage, ""))
+            add(Target(ID_DUET, "Claude Duet · שיחה קולית (פתיחה ולחיצה)", duetPackage, duetIntent))
         }
     }
 
-    fun target(id: String?): Target = targets().firstOrNull { it.id == id } ?: targets().first()
+    private fun allTargets(): List<Target> = targets() +
+        Target(ID_CLAUDE, "Claude", claudePackage, claudeIntent) +
+        Target(ID_DUET_PLAIN, "Claude Duet", duetPackage, duetIntent)
+
+    fun target(id: String?): Target = allTargets().firstOrNull { it.id == id } ?: targets().first()
 
     companion object {
         /** שם החבילה של אפליקציית Claude בגוגל פליי. */
@@ -47,6 +57,11 @@ class Prefs(context: Context) {
         const val ID_VOICE = "voice"
         const val ID_CLAUDE = "claude"
         const val ID_DUET = "duet"
+        const val ID_VOICE_WIDGET = "voice_widget"
+        const val ID_DUET_WIDGET = "duet_widget"
+        const val ID_DUET_PLAIN = "duet_plain"
+        /** Claude Duet */
+        const val DEFAULT_DUET_PACKAGE = "com.anthropic.aibo"
         private const val KEY_CLAUDE_PKG = "claude_pkg"
         private const val KEY_CLAUDE_INTENT = "claude_intent"
         private const val KEY_DUET_PKG = "duet_pkg"

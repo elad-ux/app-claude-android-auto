@@ -29,6 +29,8 @@ object Launcher {
         SERVICE_OFF,
         /** השירות מסומן כפעיל אבל המערכת עצרה אותו, לכן נפתח רק Claude. */
         SERVICE_STOPPED,
+        /** הווידג'ט עוד לא חובר באפליקציה בטלפון. */
+        WIDGET_MISSING,
     }
 
     fun buildIntent(context: Context, target: Target): Intent? {
@@ -53,6 +55,40 @@ object Launcher {
 
     fun launch(context: Context, target: Target): Result {
         val app = context.applicationContext
+        if (target.id == Prefs.ID_VOICE_WIDGET || target.id == Prefs.ID_DUET_WIDGET) {
+            val slot = if (target.id == Prefs.ID_DUET_WIDGET) WidgetVoice.SLOT_DUET else WidgetVoice.SLOT_CLAUDE
+            VoiceLog.add(app, "נלחץ \"${target.title}\"")
+            if (!WidgetVoice.isConfigured(app, slot)) {
+                VoiceLog.add(app, "הווידג'ט ($slot) לא מחובר. חברו אותו באפליקציה בטלפון")
+                return Result.WIDGET_MISSING
+            }
+            return try {
+                app.startActivity(
+                    Intent(app, WidgetTapActivity::class.java)
+                        .putExtra(WidgetTapActivity.EXTRA_SLOT, slot)
+                        .addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION or
+                                Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
+                        )
+                )
+                Result.OPENED
+            } catch (e: Exception) {
+                VoiceLog.add(app, "פתיחת הווידג'ט נכשלה: ${e.javaClass.simpleName}")
+                Result.NOT_FOUND
+            }
+        }
+        if (target.id == Prefs.ID_DUET) {
+            val prefs = Prefs(app)
+            val service = VoiceTapService.instance
+            if (service != null) {
+                // פותח את Claude Duet ולוחץ על כפתור הקול שבתוכו
+                service.startVoiceInApp(prefs.duetPackage)
+                return Result.OPENED
+            }
+            VoiceLog.add(app, "Claude Duet: שירות הנגישות לא רץ, נפתח רק Claude Duet")
+            val opened = launch(app, prefs.target(Prefs.ID_DUET_PLAIN))
+            return if (opened == Result.OPENED) Result.SERVICE_OFF else opened
+        }
         if (target.id == Prefs.ID_VOICE) {
             val prefs = Prefs(app)
             val service = VoiceTapService.instance
